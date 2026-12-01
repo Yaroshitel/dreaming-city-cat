@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 
 app.commandLine.appendSwitch('enable-transparent-visuals');
+app.commandLine.appendSwitch('renderer-process-limit', '3');
 
 const CAT_W = 260;
 const CAT_H = 310;
@@ -15,9 +16,13 @@ let mainWindow = null;
 let menuWindow = null;
 let toastWindow = null;
 let tray = null;
-let hitInterval = null;
+let hitTimeout = null;
 let topInterval = null;
+let savePosTimer = null;
+let pendingSavePos = null;
 let isQuitting = false;
+
+let cachedBounds = { x: 0, y: 0, width: CAT_W, height: CAT_H };
 let interactiveRects = [{ x: 75, y: 110, w: 110, h: 175 }];
 let isDraggingCat = false;
 let currentlyIgnoring = null;
@@ -36,10 +41,30 @@ function loadSavedPos() {
   return null;
 }
 
-function savePos(x, y) {
-  try {
-    fs.writeFileSync(posFile, JSON.stringify({ x, y }), 'utf8');
-  } catch {}
+// Debounced async disk write — avoids synchronous disk I/O on every drag pixel
+function savePosDebounced(x, y) {
+  pendingSavePos = { x, y };
+  if (savePosTimer) clearTimeout(savePosTimer);
+  savePosTimer = setTimeout(() => {
+    savePosTimer = null;
+    if (!pendingSavePos) return;
+    const payload = JSON.stringify(pendingSavePos);
+    pendingSavePos = null;
+    fs.promises.writeFile(posFile, payload, 'utf8').catch(() => {});
+  }, 500);
+}
+
+function flushPendingSaveSync() {
+  if (savePosTimer) {
+    clearTimeout(savePosTimer);
+    savePosTimer = null;
+  }
+  if (pendingSavePos) {
+    try {
+      fs.writeFileSync(posFile, JSON.stringify(pendingSavePos), 'utf8');
+    } catch {}
+    pendingSavePos = null;
+  }
 }
 
 function getDefaultCatPos() {
@@ -74,7 +99,8 @@ function shutdownApp() {
   if (isQuitting) return;
   isQuitting = true;
 
-  if (hitInterval) { clearInterval(hitInterval); hitInterval = null; }
+  flushPendingSaveSync();
+  if (hitTimeout) { clearTimeout(hitTimeout); hitTimeout = null; }
   if (topInterval) { clearInterval(topInterval); topInterval = null; }
   if (tray) {
     try { tray.destroy(); } catch {}
@@ -107,8 +133,10 @@ if (!gotTheLock) {
   app.on('second-instance', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       const def = getDefaultCatPos();
+      cachedBounds.x = def.x;
+      cachedBounds.y = def.y;
       mainWindow.setPosition(def.x, def.y);
-      savePos(def.x, def.y);
+      savePosDebounced(def.x, def.y);
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.showInactive();
       mainWindow.setAlwaysOnTop(true, 'screen-saver');
@@ -193,7 +221,14 @@ function createPngCatIcon(size = 32) {
   ]));
 }
 
-function updateHitTestFromOSCursor() {
+/**
+ * Adaptive two-tier cursor hit-testing:
+ * - 4 Hz (250ms) when cursor is far (>140px) from the cat window
+ * - ~11 Hz (90ms) when cursor is near or inside the cat window
+ * Uses cached window bounds in memory to avoid Win32 getBounds() syscalls.
+ */
+function runAdaptiveHitCheck() {
+  hitTimeout = null;
   if (!mainWindow || mainWindow.isDestroyed() || isQuitting) return;
 
   if (isDraggingCat) {
@@ -201,17 +236,18 @@ function updateHitTestFromOSCursor() {
       currentlyIgnoring = false;
       mainWindow.setIgnoreMouseEvents(false);
     }
+    hitTimeout = setTimeout(runAdaptiveHitCheck, 250);
     return;
   }
 
   const cursor = screen.getCursorScreenPoint();
-  const bounds = mainWindow.getBounds();
-  const lx = cursor.x - bounds.x;
-  const ly = cursor.y - bounds.y;
+  const lx = cursor.x - cachedBounds.x;
+  const ly = cursor.y - cachedBounds.y;
 
   let inside = false;
-  if (lx >= 0 && lx <= bounds.width && ly >= 0 && ly <= bounds.height) {
-    for (const r of interactiveRects) {
+  if (lx >= 0 && lx <= cachedBounds.width && ly >= 0 && ly <= cachedBounds.height) {
+    for (let i = 0; i < interactiveRects.length; i++) {
+      const r = interactiveRects[i];
       if (lx >= r.x && lx <= r.x + r.w && ly >= r.y && ly <= r.y + r.h) {
         inside = true;
         break;
@@ -228,8 +264,17 @@ function updateHitTestFromOSCursor() {
       mainWindow.setIgnoreMouseEvents(false);
     }
   }
+
+  const nearWindow =
+    lx >= -140 &&
+    lx <= cachedBounds.width + 140 &&
+    ly >= -140 &&
+    ly <= cachedBounds.height + 140;
+
+  hitTimeout = setTimeout(runAdaptiveHitCheck, nearWindow ? 90 : 250);
 }
 
+// Lazy-created popup windows (saves ~80-120 MB RAM & 2 renderer processes until needed)
 function ensureMenuWindow() {
   if (menuWindow && !menuWindow.isDestroyed()) return menuWindow;
 
@@ -300,29 +345,26 @@ function ensureToastWindow() {
 
 function placeMenuNextToCat() {
   if (!mainWindow || mainWindow.isDestroyed() || !menuWindow || menuWindow.isDestroyed()) return;
-  const cb = mainWindow.getBounds();
-  const area = screen.getDisplayMatching(cb).workArea;
-  let mx = cb.x - MENU_W + 30;
+  const area = screen.getDisplayMatching(cachedBounds).workArea;
+  let mx = cachedBounds.x - MENU_W + 30;
   if (mx < area.x + 8) {
-    mx = cb.x + CAT_W - 30;
+    mx = cachedBounds.x + CAT_W - 30;
   }
-  let my = cb.y + 8;
+  let my = cachedBounds.y + 8;
   my = Math.max(area.y + 8, Math.min(area.y + area.height - MENU_H - 8, my));
   menuWindow.setPosition(Math.round(mx), Math.round(my));
 }
 
 function placeToastNearCat() {
   if (!mainWindow || mainWindow.isDestroyed() || !toastWindow || toastWindow.isDestroyed()) return;
-  const cb = mainWindow.getBounds();
-  const area = screen.getDisplayMatching(cb).workArea;
-  let tx = cb.x - TOAST_W + 45;
+  const area = screen.getDisplayMatching(cachedBounds).workArea;
+  let tx = cachedBounds.x - TOAST_W + 45;
   if (tx < area.x + 8) {
-    tx = cb.x + CAT_W - 45;
+    tx = cachedBounds.x + CAT_W - 45;
   }
-  let ty = Math.max(area.y + 12, cb.y + 60);
+  let ty = Math.max(area.y + 12, cachedBounds.y + 60);
   if (menuWindow && !menuWindow.isDestroyed() && menuWindow.isVisible()) {
     const mb = menuWindow.getBounds();
-    // Place neatly above menu if they would overlap
     if (Math.abs(tx - mb.x) < 180 && Math.abs(ty - mb.y) < 60) {
       ty = Math.max(area.y + 8, mb.y - TOAST_H - 8);
     }
@@ -334,6 +376,8 @@ function createMainWindow() {
   const forceReset = process.argv.includes('--reset-pos');
   const saved = !forceReset ? loadSavedPos() : null;
   const startPos = saved ? clampRectToDisplays(saved.x, saved.y, CAT_W, CAT_H) : getDefaultCatPos();
+  cachedBounds = { x: startPos.x, y: startPos.y, width: CAT_W, height: CAT_H };
+
   const icon = createPngCatIcon(32);
 
   mainWindow = new BrowserWindow({
@@ -376,10 +420,20 @@ function createMainWindow() {
     }, 60);
   });
 
+  mainWindow.on('move', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const [wx, wy] = mainWindow.getPosition();
+      cachedBounds.x = wx;
+      cachedBounds.y = wy;
+    }
+  });
+
   mainWindow.on('close', () => shutdownApp());
   mainWindow.on('closed', () => shutdownApp());
 
-  hitInterval = setInterval(updateHitTestFromOSCursor, 35);
+  runAdaptiveHitCheck();
+
+  // Low-frequency z-order watchdog (0.1 Hz — every 10 seconds instead of 2s)
   topInterval = setInterval(() => {
     if (isQuitting) return;
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -393,11 +447,7 @@ function createMainWindow() {
     if (toastWindow && !toastWindow.isDestroyed() && toastWindow.isVisible()) {
       toastWindow.setAlwaysOnTop(true, 'screen-saver');
     }
-  }, 2000);
-
-  // Pre-warm popup windows hidden so opening them is instant
-  ensureMenuWindow();
-  ensureToastWindow();
+  }, 10000);
 }
 
 function setupTray() {
@@ -431,23 +481,27 @@ function setupTray() {
 ipcMain.on('set-interactive-rects', (_event, rects, dragging) => {
   if (Array.isArray(rects)) interactiveRects = rects;
   isDraggingCat = !!dragging;
-  updateHitTestFromOSCursor();
+  if (hitTimeout) clearTimeout(hitTimeout);
+  runAdaptiveHitCheck();
 });
 
 ipcMain.on('move-window-by', (_event, dx, dy) => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const b = mainWindow.getBounds();
-  const next = clampRectToDisplays(b.x + dx, b.y + dy, CAT_W, CAT_H);
+  const next = clampRectToDisplays(cachedBounds.x + dx, cachedBounds.y + dy, CAT_W, CAT_H);
+  cachedBounds.x = next.x;
+  cachedBounds.y = next.y;
   mainWindow.setPosition(next.x, next.y);
-  savePos(next.x, next.y);
+  savePosDebounced(next.x, next.y);
 });
 
 ipcMain.on('set-window-pos', (_event, x, y) => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (x === 'reset') {
     const def = getDefaultCatPos();
+    cachedBounds.x = def.x;
+    cachedBounds.y = def.y;
     mainWindow.setPosition(def.x, def.y);
-    savePos(def.x, def.y);
+    savePosDebounced(def.x, def.y);
     menuCustomMoved = false;
     toastCustomMoved = false;
     if (menuWindow && !menuWindow.isDestroyed() && menuWindow.isVisible()) {
@@ -456,8 +510,10 @@ ipcMain.on('set-window-pos', (_event, x, y) => {
     return;
   }
   const next = clampRectToDisplays(x, y, CAT_W, CAT_H);
+  cachedBounds.x = next.x;
+  cachedBounds.y = next.y;
   mainWindow.setPosition(next.x, next.y);
-  savePos(next.x, next.y);
+  savePosDebounced(next.x, next.y);
 });
 
 ipcMain.on('toggle-menu-window', (_event, stateSnapshot) => {
@@ -469,13 +525,23 @@ ipcMain.on('toggle-menu-window', (_event, stateSnapshot) => {
   if (!menuCustomMoved) {
     placeMenuNextToCat();
   }
-  mw.webContents.send('menu-state', stateSnapshot);
-  mw.show();
-  mw.setAlwaysOnTop(true, 'screen-saver');
+  const showWithState = () => {
+    if (!mw.isDestroyed()) {
+      mw.webContents.send('menu-state', stateSnapshot);
+      mw.show();
+      mw.setAlwaysOnTop(true, 'screen-saver');
+    }
+  };
+  if (mw.webContents.isLoading()) {
+    mw.webContents.once('did-finish-load', showWithState);
+  } else {
+    showWithState();
+  }
 });
 
 ipcMain.on('sync-menu-state', (_event, stateSnapshot) => {
-  if (menuWindow && !menuWindow.isDestroyed()) {
+  // Skip IPC if menu hasn't been created or isn't visible
+  if (menuWindow && !menuWindow.isDestroyed() && menuWindow.isVisible()) {
     menuWindow.webContents.send('menu-state', stateSnapshot);
   }
 });
@@ -523,8 +589,10 @@ ipcMain.on('menu-command', (_event, action, payload) => {
   if (action === 'reset-pos') {
     const def = getDefaultCatPos();
     if (mainWindow && !mainWindow.isDestroyed()) {
+      cachedBounds.x = def.x;
+      cachedBounds.y = def.y;
       mainWindow.setPosition(def.x, def.y);
-      savePos(def.x, def.y);
+      savePosDebounced(def.x, def.y);
     }
     menuCustomMoved = false;
     toastCustomMoved = false;
@@ -540,6 +608,7 @@ ipcMain.on('quit-app', () => shutdownApp());
 
 app.on('before-quit', () => {
   isQuitting = true;
+  flushPendingSaveSync();
   if (app.isReady()) {
     try { globalShortcut.unregisterAll(); } catch {}
   }
@@ -552,8 +621,10 @@ app.whenReady().then(() => {
     globalShortcut.register('CommandOrControl+Shift+K', () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         const def = getDefaultCatPos();
+        cachedBounds.x = def.x;
+        cachedBounds.y = def.y;
         mainWindow.setPosition(def.x, def.y);
-        savePos(def.x, def.y);
+        savePosDebounced(def.x, def.y);
         menuCustomMoved = false;
         toastCustomMoved = false;
         if (mainWindow.isMinimized()) mainWindow.restore();

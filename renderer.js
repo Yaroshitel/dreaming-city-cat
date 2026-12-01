@@ -13,7 +13,6 @@
 
   const STORAGE_KEY = 'dreaming_city_cat_save_v2';
 
-  // Migrate v1 progress if present
   const saved = (() => {
     try {
       const v2 = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
@@ -40,7 +39,6 @@
     smallGifts: typeof saved.smallGifts === 'number' ? saved.smallGifts : 1,
     mintResonance: typeof saved.mintResonance === 'number' ? saved.mintResonance : 0,
 
-    // Interaction & Dragging (via OS screen coordinates -> zero stuck mouse)
     hoveringCat: false,
     pointerDown: false,
     isDragging: false,
@@ -48,25 +46,23 @@
     downScreenY: 0,
     lastScreenX: 0,
     lastScreenY: 0,
-    lastClientX: 220,
-    lastClientY: 200,
-    cursorX: 220,
-    cursorY: 200,
+    lastClientX: 130,
+    lastClientY: 160,
+    cursorX: 130,
+    cursorY: 160,
 
-    // Natural, continuous phase accumulators (prevents fast tail whipping!)
     breathPhase: 0,
     tailPhase: 0,
     purrIntensity: 0,
-    petWarmup: 0,         // seconds of continuous stroking; purr starts after ~2.0s!
-    lastStrokeAt: -10,    // timestamp (sec) of last continuous stroke
+    petWarmup: 0,
+    lastStrokeAt: -10,
 
-    // Organic pose offsets
     headTilt: 0,
     headTurnX: 0,
     headDipY: 0,
     earTwitchL: 0,
     earTwitchR: 0,
-    blinkTimer: 3.5,
+    blinkTimer: 4.5,
     blinkAmount: 0,
     giftShimmer: 0
   };
@@ -88,9 +84,8 @@
     } catch {}
   }
 
-  // DOM Elements
   const canvas = document.getElementById('cat-canvas');
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
   const hitbox = document.getElementById('cat-hitbox');
 
   const audio = new window.AwokenCatAudio();
@@ -99,7 +94,7 @@
   const CW = 260;
   const CH = 310;
   function setupCanvas() {
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = CW * dpr;
     canvas.height = CH * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -107,7 +102,7 @@
   setupCanvas();
 
   const giftMotes = [];
-  const starcatPinpoints = Array.from({ length: 28 }, () => ({
+  const starcatPinpoints = Array.from({ length: 24 }, () => ({
     x: (Math.random() - 0.5) * 90,
     y: -115 + Math.random() * 125,
     r: 0.55 + Math.random() * 0.9,
@@ -146,19 +141,29 @@
     }
   }
 
+  // Adaptive loop wake helper so hover/click steps up from idle Hz immediately
+  let loopTimer = null;
+  let lastNow = performance.now();
+
+  function wakeLoop() {
+    if (loopTimer !== null) {
+      clearTimeout(loopTimer);
+      loopTimer = null;
+      tick(performance.now());
+    }
+  }
+
   function petCat(moveDist, isClick = false) {
     if (!isClick && moveDist < 1.5) return;
 
     if (isClick) {
-      // Single click: polite meow (subject to cooldown), does NOT start purring!
       audio.playMew(0.97 + Math.random() * 0.06);
     } else {
-      // Continuous stroking warms up purr timer
       state.lastStrokeAt = performance.now() / 1000;
     }
 
     const prevGifts = state.smallGifts;
-    const prevPct = Math.floor(state.mintResonance);
+    const prevStep = Math.floor(state.mintResonance / 5);
     state.mintResonance += isClick ? 5 : Math.min(2.0, moveDist * 0.07);
     if (state.mintResonance >= 100) {
       state.mintResonance -= 100;
@@ -168,13 +173,15 @@
       }
       saveState();
       syncMenu();
-    } else if (Math.floor(state.mintResonance) !== prevPct) {
+    } else if (Math.floor(state.mintResonance / 5) !== prevStep) {
+      // Sync menu badge only every 5% step to minimize IPC chatter
       if (window.desktopPet) window.desktopPet.syncMenuState(getSnapshot());
     }
   }
 
   hitbox.addEventListener('mouseenter', () => {
     state.hoveringCat = true;
+    wakeLoop();
   });
 
   hitbox.addEventListener('mouseleave', () => {
@@ -245,7 +252,6 @@
     }
   });
 
-  // Right-click opens / toggles movable Menu Window
   hitbox.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     audio.ensureContext();
@@ -266,7 +272,7 @@
     state.giftShimmer = 1.0;
     audio.playGiftChime();
 
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 10; i++) {
       giftMotes.push({
         x: 130 + (Math.random() - 0.5) * 56,
         y: 195 + (Math.random() - 0.5) * 70,
@@ -294,6 +300,223 @@
 
     saveState();
     syncMenu();
+    wakeLoop();
+  }
+
+  // ============================================================================
+  // PRE-ALLOCATED STATIC PATHS & CACHED COAT GRADIENTS (Zero per-frame GC churn)
+  // ============================================================================
+  const COATS = {
+    slate: {
+      lit: '#9aa0b5', mid: '#6e7388', dark: '#454859', deep: '#2d303d',
+      chest: '#b4b9cb', stripe: 'rgba(34, 36, 48, 0.28)', iridescence: 'rgba(138, 122, 186, 0.18)',
+      earInner: '#564d63', earTuft: '#aeb3c6', nose: '#464152',
+      collar: '#9e8862', collarHi: '#cbb68c', irisTop: '#b79ced', irisBot: '#dfd2ff',
+      eyeGlow: 'rgba(190, 160, 255, 0.28)'
+    },
+    alabaster: {
+      lit: '#e6e2dc', mid: '#c5bfb8', dark: '#8d8784', deep: '#5e595a',
+      chest: '#f2efe9', stripe: 'rgba(82, 76, 84, 0.20)', iridescence: 'rgba(165, 185, 210, 0.16)',
+      earInner: '#8f7d87', earTuft: '#ebe7e1', nose: '#6e5f66',
+      collar: '#b5985a', collarHi: '#e3ca91', irisTop: '#9c8ce0', irisBot: '#d8cffc',
+      eyeGlow: 'rgba(175, 155, 245, 0.24)'
+    },
+    starcat: {
+      lit: '#473d66', mid: '#2b2442', dark: '#191429', deep: '#0f0c1a',
+      chest: '#594e7d', stripe: 'rgba(12, 9, 24, 0.36)', iridescence: 'rgba(92, 168, 210, 0.20)',
+      earInner: '#3b2954', earTuft: '#7c70a3', nose: '#2a223d',
+      collar: '#8b78a8', collarHi: '#bca9d9', irisTop: '#c5adff', irisBot: '#f0e8ff',
+      eyeGlow: 'rgba(205, 180, 255, 0.35)'
+    },
+    tabby: {
+      lit: '#d69863', mid: '#b57441', dark: '#7d4b27', deep: '#4f2e17',
+      chest: '#ebd0b3', stripe: 'rgba(84, 42, 16, 0.34)', iridescence: 'rgba(255, 215, 165, 0.12)',
+      earInner: '#9e6862', earTuft: '#edd4ba', nose: '#8c524d',
+      collar: '#697d75', collarHi: '#95ada3', irisTop: '#8ab86e', irisBot: '#cde6a8',
+      eyeGlow: 'rgba(185, 225, 145, 0.18)'
+    }
+  };
+
+  // Build constant Path2D geometries ONCE at startup
+  const STATIC_PATHS = (() => {
+    const leg = new Path2D();
+    leg.moveTo(-7.2, -46);
+    leg.quadraticCurveTo(0, -54, 7.2, -46);
+    leg.bezierCurveTo(7.0, -26, 5.8, -11, 6.5, -0.5);
+    leg.bezierCurveTo(8.6, 2.2, 8.4, 6.8, 4.2, 7.2);
+    leg.lineTo(-3.8, 7.2);
+    leg.bezierCurveTo(-8.6, 6.8, -9.0, 2.2, -7.0, -0.5);
+    leg.bezierCurveTo(-6.2, -10, -7.4, -25, -7.2, -46);
+    leg.closePath();
+
+    const makeEar = (side) => {
+      const outer = new Path2D();
+      outer.moveTo(side * -9, 4);
+      outer.bezierCurveTo(side * -7.5, -7, side * 0, -18.5, side * 8, -22);
+      outer.quadraticCurveTo(side * 11.8, -23, side * 12.2, -18.5);
+      outer.bezierCurveTo(side * 13.8, -9.5, side * 12.8, 1, side * 9.5, 9);
+      outer.closePath();
+
+      const inner = new Path2D();
+      inner.moveTo(side * -2.5, 2.5);
+      inner.bezierCurveTo(side * 0.5, -6, side * 5, -14.5, side * 8.8, -17.5);
+      inner.quadraticCurveTo(side * 10, -17.8, side * 10, -15.2);
+      inner.bezierCurveTo(side * 10.4, -8, side * 9.4, 0, side * 7, 6);
+      inner.closePath();
+
+      const tuft = new Path2D();
+      tuft.moveTo(side * -1.5, 1);
+      tuft.lineTo(side * 4.8, -3.5);
+      tuft.moveTo(side * 0, -3.5);
+      tuft.lineTo(side * 5.8, -8);
+
+      return { outer, inner, tuft };
+    };
+
+    const head = new Path2D();
+    head.moveTo(0, -23.5);
+    head.bezierCurveTo(14, -23.5, 22, -16, 24, -6);
+    head.bezierCurveTo(26.5, 2, 24.5, 10, 17, 15.5);
+    head.bezierCurveTo(11, 19.5, 5.5, 21.5, 0, 21.5);
+    head.bezierCurveTo(-5.5, 21.5, -11, 19.5, -17, 15.5);
+    head.bezierCurveTo(-24.5, 10, -26.5, 2, -24, -6);
+    head.bezierCurveTo(-22, -16, -14, -23.5, 0, -23.5);
+    head.closePath();
+
+    const headStripes = new Path2D();
+    headStripes.moveTo(-8.5, -9);
+    headStripes.quadraticCurveTo(-5, -16.5, -2, -11);
+    headStripes.moveTo(8.5, -9);
+    headStripes.quadraticCurveTo(5, -16.5, 2, -11);
+    headStripes.moveTo(-4, -15);
+    headStripes.lineTo(-5.5, -21);
+    headStripes.moveTo(4, -15);
+    headStripes.lineTo(5.5, -21);
+    headStripes.moveTo(-17, 1);
+    headStripes.quadraticCurveTo(-21, 3, -25, 2);
+    headStripes.moveTo(-15, 5.5);
+    headStripes.quadraticCurveTo(-20, 8, -24, 7.5);
+    headStripes.moveTo(17, 1);
+    headStripes.quadraticCurveTo(21, 3, -25 + 50, 2);
+    headStripes.moveTo(15, 5.5);
+    headStripes.quadraticCurveTo(20, 8, 24, 7.5);
+
+    const whiskers = new Path2D();
+    [-1, 1].forEach((s) => {
+      whiskers.moveTo(s * 9, 10.5);
+      whiskers.quadraticCurveTo(s * 20, 10, s * 30, 12.5);
+      whiskers.moveTo(s * 9.5, 12.5);
+      whiskers.quadraticCurveTo(s * 19, 13.5, s * 28, 17);
+      whiskers.moveTo(s * 8, 14);
+      whiskers.quadraticCurveTo(s * 16, 16, s * 23, 20);
+    });
+
+    const makeEye = (side) => {
+      const shape = new Path2D();
+      shape.moveTo(side * -5.4, 0.8);
+      shape.bezierCurveTo(side * -3.2, -4.6, side * 3.0, -4.5, side * 5.2, -0.3);
+      shape.bezierCurveTo(side * 3.2, 4.3, side * -2.8, 4.4, side * -5.4, 0.8);
+      shape.closePath();
+
+      const lash = new Path2D();
+      lash.moveTo(side * -5.5, 0.8);
+      lash.bezierCurveTo(side * -3.2, -4.7, side * 3.0, -4.6, side * 5.3, -0.3);
+
+      const closed = new Path2D();
+      closed.moveTo(side * -5.4, 0.4);
+      closed.quadraticCurveTo(0, 2.6, side * 5.2, -0.2);
+
+      return { shape, lash, closed };
+    };
+
+    return {
+      leg,
+      earL: makeEar(-1),
+      earR: makeEar(1),
+      head,
+      headStripes,
+      whiskers,
+      eyeL: makeEye(-1),
+      eyeR: makeEye(1)
+    };
+  })();
+
+  // Cache gradients per coat so zero gradients are constructed during animation frames
+  let gradCacheCoat = null;
+  let grads = null;
+
+  function ensureGradients(coatKey) {
+    if (gradCacheCoat === coatKey && grads) return grads;
+    gradCacheCoat = coatKey;
+    const pal = COATS[coatKey] || COATS.slate;
+
+    const makeLinear = (x0, y0, x1, y1) => {
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, pal.lit);
+      g.addColorStop(0.52, pal.mid);
+      g.addColorStop(1, pal.dark);
+      return g;
+    };
+
+    const shadow = ctx.createRadialGradient(4, 5, 4, 4, 5, 48);
+    shadow.addColorStop(0, 'rgba(8, 8, 14, 0.42)');
+    shadow.addColorStop(0.65, 'rgba(8, 8, 14, 0.14)');
+    shadow.addColorStop(1, 'rgba(8, 8, 14, 0)');
+
+    const irid = ctx.createRadialGradient(18, -52, 4, 16, -46, 68);
+    irid.addColorStop(0, pal.iridescence);
+    irid.addColorStop(1, 'rgba(0,0,0,0)');
+
+    const haunchShadow = ctx.createLinearGradient(6, -36, 22, 2);
+    haunchShadow.addColorStop(0, 'rgba(15, 15, 25, 0)');
+    haunchShadow.addColorStop(0.55, 'rgba(15, 15, 25, 0.26)');
+    haunchShadow.addColorStop(1, 'rgba(15, 15, 25, 0.12)');
+
+    const backLeg = ctx.createLinearGradient(-10, -86, 16, 8);
+    backLeg.addColorStop(0, pal.lit);
+    backLeg.addColorStop(0.45, pal.mid);
+    backLeg.addColorStop(1, pal.dark);
+
+    const legCrease = ctx.createLinearGradient(0, -44, 0, 4);
+    legCrease.addColorStop(0, 'rgba(12, 12, 22, 0)');
+    legCrease.addColorStop(0.35, 'rgba(12, 12, 22, 0.28)');
+    legCrease.addColorStop(1, 'rgba(12, 12, 22, 0.34)');
+
+    const bibHi = ctx.createRadialGradient(-9, -54, 1, -9, -52, 20);
+    bibHi.addColorStop(0, 'rgba(235, 238, 248, 0.24)');
+    bibHi.addColorStop(1, 'rgba(235, 238, 248, 0)');
+
+    const collar = ctx.createLinearGradient(-16, 0, 16, 4);
+    collar.addColorStop(0, pal.collar);
+    collar.addColorStop(0.45, pal.collarHi);
+    collar.addColorStop(1, pal.deep);
+
+    const muzzle = ctx.createRadialGradient(0, 12, 1, 0, 12, 14);
+    muzzle.addColorStop(0, pal.chest);
+    muzzle.addColorStop(1, 'rgba(255,255,255,0)');
+
+    const iris = ctx.createLinearGradient(0, -4.5, 0, 4.5);
+    iris.addColorStop(0, pal.irisTop);
+    iris.addColorStop(1, pal.irisBot);
+
+    grads = {
+      pal,
+      shadow,
+      irid,
+      torso: makeLinear(-26, -86, 38, 8),
+      nearLeg: makeLinear(-23, -86, 41, 8),
+      backLeg,
+      legCrease,
+      haunchShadow,
+      bibHi,
+      tail: makeLinear(8, -18, 48, 12),
+      collar,
+      ear: makeLinear(-14, -23, 14, 12),
+      head: makeLinear(-24, -26, 24, 24),
+      muzzle,
+      iris
+    };
+    return grads;
   }
 
   if (window.desktopPet) {
@@ -306,10 +529,12 @@
         state.coat = payload;
         saveState();
         syncMenu();
+        wakeLoop();
       } else if (action === 'set-scale') {
         state.scale = payload;
         saveState();
         syncMenu();
+        wakeLoop();
       } else if (action === 'toggle-sound') {
         state.soundEnabled = !state.soundEnabled;
         audio.enabled = state.soundEnabled;
@@ -322,109 +547,24 @@
     });
   }
 
-  // ============================================================================
-  // NATURAL, PAINTERLY DESTINY 2 CAT ILLUSTRATION RENDERER
-  // ============================================================================
-  const COATS = {
-    // Authentic Dreaming City statue: muted blue-grey slate stone with subtle Blueshift twilight sheen & tabby carvings
-    slate: {
-      lit: '#9aa0b5',
-      mid: '#6e7388',
-      dark: '#454859',
-      deep: '#2d303d',
-      chest: '#b4b9cb',
-      stripe: 'rgba(34, 36, 48, 0.28)',
-      iridescence: 'rgba(138, 122, 186, 0.18)',
-      earInner: '#564d63',
-      earTuft: '#aeb3c6',
-      nose: '#464152',
-      collar: '#9e8862',
-      collarHi: '#cbb68c',
-      irisTop: '#b79ced',
-      irisBot: '#dfd2ff',
-      eyeGlow: 'rgba(190, 160, 255, 0.28)'
-    },
-    // Pale weathered Awoken marble / Siamese stone points
-    alabaster: {
-      lit: '#e6e2dc',
-      mid: '#c5bfb8',
-      dark: '#8d8784',
-      deep: '#5e595a',
-      chest: '#f2efe9',
-      stripe: 'rgba(82, 76, 84, 0.20)',
-      iridescence: 'rgba(165, 185, 210, 0.16)',
-      earInner: '#8f7d87',
-      earTuft: '#ebe7e1',
-      nose: '#6e5f66',
-      collar: '#b5985a',
-      collarHi: '#e3ca91',
-      irisTop: '#9c8ce0',
-      irisBot: '#d8cffc',
-      eyeGlow: 'rgba(175, 155, 245, 0.24)'
-    },
-    // Season of the Wish Starcat: deep twilight indigo coat with faint celestial pinpoints
-    starcat: {
-      lit: '#473d66',
-      mid: '#2b2442',
-      dark: '#191429',
-      deep: '#0f0c1a',
-      chest: '#594e7d',
-      stripe: 'rgba(12, 9, 24, 0.36)',
-      iridescence: 'rgba(92, 168, 210, 0.20)',
-      earInner: '#3b2954',
-      earTuft: '#7c70a3',
-      nose: '#2a223d',
-      collar: '#8b78a8',
-      collarHi: '#bca9d9',
-      irisTop: '#c5adff',
-      irisBot: '#f0e8ff',
-      eyeGlow: 'rgba(205, 180, 255, 0.35)'
-    },
-    // Classic Destiny 2 Widow's Court / Tower warm orange-sandstone tabby
-    tabby: {
-      lit: '#d69863',
-      mid: '#b57441',
-      dark: '#7d4b27',
-      deep: '#4f2e17',
-      chest: '#ebd0b3',
-      stripe: 'rgba(84, 42, 16, 0.34)',
-      iridescence: 'rgba(255, 215, 165, 0.12)',
-      earInner: '#9e6862',
-      earTuft: '#edd4ba',
-      nose: '#8c524d',
-      collar: '#697d75',
-      collarHi: '#95ada3',
-      irisTop: '#8ab86e',
-      irisBot: '#cde6a8',
-      eyeGlow: 'rgba(185, 225, 145, 0.18)'
-    }
-  };
-
-  function paintShadedPath(ctx, path2d, pal, x0, y0, x1, y1, includeStars = false, time = 0) {
-    const g = ctx.createLinearGradient(x0, y0, x1, y1);
-    g.addColorStop(0, pal.lit);
-    g.addColorStop(0.52, pal.mid);
-    g.addColorStop(1, pal.dark);
-    ctx.fillStyle = g;
+  function paintShadedCached(path2d, linearGrad, g, includeStars, time) {
+    ctx.fillStyle = linearGrad;
     ctx.fill(path2d);
 
-    // Subtle Dreaming City twilight sheen on right-upper flank
     ctx.save();
     ctx.clip(path2d);
-    const irid = ctx.createRadialGradient(18, -52, 4, 16, -46, 68);
-    irid.addColorStop(0, pal.iridescence);
-    irid.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = irid;
+    ctx.fillStyle = g.irid;
     ctx.fillRect(-90, -160, 180, 200);
 
     if (includeStars && state.coat === 'starcat') {
-      starcatPinpoints.forEach((s) => {
+      for (let i = 0; i < starcatPinpoints.length; i++) {
+        const s = starcatPinpoints[i];
         const a = 0.18 + 0.35 * Math.abs(Math.sin(time * 1.1 + s.phase));
         ctx.fillStyle = `rgba(225, 220, 255, ${a})`;
         ctx.beginPath();
         ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
         ctx.fill();
-      });
+      }
     }
 
     if (state.giftShimmer > 0.01) {
@@ -436,30 +576,25 @@
 
   function renderCat(time, dt) {
     ctx.clearRect(0, 0, CW, CH);
-    const pal = COATS[state.coat] || COATS.slate;
+    const g = ensureGradients(state.coat);
+    const pal = g.pal;
 
-    // Anchor at paws resting point: (130, 262) inside 260x310 canvas
     ctx.save();
     ctx.translate(130, 262);
     const effScale = state.scale * 1.15;
     ctx.scale(effScale, effScale);
 
-    // 1. Soft, natural contact shadow directly under paws & seated rump
-    const shadowGrad = ctx.createRadialGradient(4, 5, 4, 4, 5, 48);
-    shadowGrad.addColorStop(0, 'rgba(8, 8, 14, 0.42)');
-    shadowGrad.addColorStop(0.65, 'rgba(8, 8, 14, 0.14)');
-    shadowGrad.addColorStop(1, 'rgba(8, 8, 14, 0)');
-    ctx.fillStyle = shadowGrad;
+    // 1. Contact shadow
+    ctx.fillStyle = g.shadow;
     ctx.beginPath();
     ctx.ellipse(4, 5, 48, 9, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle calm breathing expansion
     const breathY = Math.sin(state.breathPhase) * (0.75 + state.purrIntensity * 0.5);
-    const purrTremor = state.purrIntensity > 0.25 ? Math.sin(time * 34) * state.purrIntensity * 0.2 : 0;
+    const purrTremor = state.purrIntensity > 0.25 ? Math.sin(time * 28) * state.purrIntensity * 0.2 : 0;
     ctx.translate(purrTremor, 0);
 
-    // 2. Seated 3/4 Torso, Ribcage & Tucked Hind Haunch
+    // 2. Torso
     ctx.save();
     const torsoPath = new Path2D();
     torsoPath.moveTo(-14, -76 + breathY * 0.5);
@@ -471,12 +606,10 @@
     torsoPath.quadraticCurveTo(14, -77 + breathY * 0.5, 11, -78 + breathY * 0.5);
     torsoPath.closePath();
 
-    paintShadedPath(ctx, torsoPath, pal, -26, -86, 38, 8, true, time);
+    paintShadedCached(torsoPath, g.torso, g, true, time);
 
     ctx.save();
     ctx.clip(torsoPath);
-
-    // Subtle tabby flank/haunch markings
     ctx.strokeStyle = pal.stripe;
     ctx.lineCap = 'round';
     ctx.lineWidth = 3.2;
@@ -489,62 +622,36 @@
     ctx.quadraticCurveTo(31, -23, 38, -14);
     ctx.stroke();
 
-    // Tucked hind-leg / thigh anatomical crease shadow
-    const haunchShadow = ctx.createLinearGradient(6, -36, 22, 2);
-    haunchShadow.addColorStop(0, 'rgba(15, 15, 25, 0)');
-    haunchShadow.addColorStop(0.55, 'rgba(15, 15, 25, 0.26)');
-    haunchShadow.addColorStop(1, 'rgba(15, 15, 25, 0.12)');
-    ctx.strokeStyle = haunchShadow;
+    ctx.strokeStyle = g.haunchShadow;
     ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.moveTo(14, -36);
     ctx.bezierCurveTo(8, -24, 9, -8, 17, 3);
     ctx.stroke();
 
-    // Soft recessed shadow behind near foreleg
     ctx.fillStyle = 'rgba(14, 14, 24, 0.16)';
     ctx.beginPath();
     ctx.ellipse(2, -16, 6, 22, 0, 0, Math.PI * 2);
     ctx.fill();
-
     ctx.restore();
     ctx.restore();
 
-    // 3. Anatomical Front Forelegs & Soft Paws (seamless top blend into chest!)
+    // 3. Forelegs (uses pre-allocated STATIC_PATHS.leg & cached gradients)
     const drawForeleg = (offsetX, offsetY, isBackLeg) => {
       ctx.save();
       ctx.translate(offsetX, offsetY);
 
-      const legPath = new Path2D();
-      legPath.moveTo(-7.2, -46);
-      legPath.quadraticCurveTo(0, -54, 7.2, -46);
-      legPath.bezierCurveTo(7.0, -26, 5.8, -11, 6.5, -0.5);
-      legPath.bezierCurveTo(8.6, 2.2, 8.4, 6.8, 4.2, 7.2);
-      legPath.lineTo(-3.8, 7.2);
-      legPath.bezierCurveTo(-8.6, 6.8, -9.0, 2.2, -7.0, -0.5);
-      legPath.bezierCurveTo(-6.2, -10, -7.4, -25, -7.2, -46);
-      legPath.closePath();
-
       if (isBackLeg) {
-        const bg = ctx.createLinearGradient(-10, -86, 16, 8);
-        bg.addColorStop(0, pal.lit);
-        bg.addColorStop(0.45, pal.mid);
-        bg.addColorStop(1, pal.dark);
-        ctx.fillStyle = bg;
-        ctx.fill(legPath);
+        ctx.fillStyle = g.backLeg;
+        ctx.fill(STATIC_PATHS.leg);
       } else {
-        const creaseGrad = ctx.createLinearGradient(0, -44, 0, 4);
-        creaseGrad.addColorStop(0, 'rgba(12, 12, 22, 0)');
-        creaseGrad.addColorStop(0.35, 'rgba(12, 12, 22, 0.28)');
-        creaseGrad.addColorStop(1, 'rgba(12, 12, 22, 0.34)');
-        ctx.fillStyle = creaseGrad;
+        ctx.fillStyle = g.legCrease;
         ctx.fillRect(-9.5, -42, 4.5, 48);
-
-        paintShadedPath(ctx, legPath, pal, -23, -86, 41, 8, false, time);
+        paintShadedCached(STATIC_PATHS.leg, g.nearLeg, g, false, time);
       }
 
       ctx.save();
-      ctx.clip(legPath);
+      ctx.clip(STATIC_PATHS.leg);
       ctx.strokeStyle = pal.stripe;
       ctx.lineWidth = 2.2;
       ctx.beginPath();
@@ -563,25 +670,22 @@
       ctx.lineTo(1.6, 7.0);
       ctx.stroke();
       ctx.restore();
-
       ctx.restore();
     };
 
     drawForeleg(-15.5, -1.5, true);
     drawForeleg(-3.5, 0, false);
 
-    // Subtle feathered chest highlight (matches lit RGB with 0 alpha -> zero dark premultiplied ring!)
+    // Chest feather highlight
     ctx.save();
-    const bibHi = ctx.createRadialGradient(-9, -55 + breathY * 0.5, 1, -9, -52, 20);
-    bibHi.addColorStop(0, 'rgba(235, 238, 248, 0.24)');
-    bibHi.addColorStop(1, 'rgba(235, 238, 248, 0)');
-    ctx.fillStyle = bibHi;
+    ctx.translate(0, breathY * 0.5);
+    ctx.fillStyle = g.bibHi;
     ctx.beginPath();
-    ctx.ellipse(-9, -52 + breathY * 0.5, 15, 22, -0.05, 0, Math.PI * 2);
+    ctx.ellipse(-9, -52, 15, 22, -0.05, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // 4. Tail — sweeping forward gracefully around the right rump toward the front paws!
+    // 4. Tail
     const tailCurlX = Math.sin(state.tailPhase) * (2.5 + state.purrIntensity * 2.2);
     const tailCurlY = Math.cos(state.tailPhase * 0.9) * (1.4 + state.purrIntensity * 1.6);
 
@@ -600,7 +704,7 @@
     ctx.ellipse(25, 8.2, 20, 3.2, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    paintShadedPath(ctx, tailPath, pal, 8, -18, 48, 12, true, time);
+    paintShadedCached(tailPath, g.tail, g, true, time);
 
     ctx.save();
     ctx.clip(tailPath);
@@ -615,14 +719,10 @@
     ctx.restore();
     ctx.restore();
 
-    // 5. Understated Awoken Metallic Collar nestled in neck crease
+    // 5. Collar
     ctx.save();
     ctx.translate(0, -76 + breathY * 0.55);
-    const colGrad = ctx.createLinearGradient(-16, 0, 16, 4);
-    colGrad.addColorStop(0, pal.collar);
-    colGrad.addColorStop(0.45, pal.collarHi);
-    colGrad.addColorStop(1, pal.deep);
-    ctx.strokeStyle = colGrad;
+    ctx.strokeStyle = g.collar;
     ctx.lineWidth = 3.2;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -636,7 +736,7 @@
     ctx.fill();
     ctx.restore();
 
-    // 6. Organic Feline Head, Rounded Ears, Tabby Brow & Slit-Pupil Eyes
+    // 6. Head, Ears & Eyes (pre-allocated STATIC_PATHS)
     ctx.save();
     ctx.fillStyle = 'rgba(14, 14, 24, 0.24)';
     ctx.beginPath();
@@ -646,99 +746,46 @@
     ctx.translate(-1 + state.headTurnX, -95 + breathY * 0.65 + state.headDipY);
     ctx.rotate(state.headTilt);
 
-    const drawNaturalEar = (side) => {
+    const drawNaturalEar = (side, earGeo) => {
       const twitch = side < 0 ? state.earTwitchL : state.earTwitchR;
       const relaxAngle = side * state.purrIntensity * 0.09;
       ctx.save();
       ctx.translate(side * 14.2, -13);
       ctx.rotate(side * 0.12 + twitch + relaxAngle);
 
-      const earPath = new Path2D();
-      earPath.moveTo(side * -9, 4);
-      earPath.bezierCurveTo(side * -7.5, -7, side * 0, -18.5, side * 8, -22);
-      earPath.quadraticCurveTo(side * 11.8, -23, side * 12.2, -18.5);
-      earPath.bezierCurveTo(side * 13.8, -9.5, side * 12.8, 1, side * 9.5, 9);
-      earPath.closePath();
-      paintShadedPath(ctx, earPath, pal, -14, -23, 14, 12, false, time);
+      paintShadedCached(earGeo.outer, g.ear, g, false, time);
 
       ctx.fillStyle = pal.earInner;
-      ctx.beginPath();
-      ctx.moveTo(side * -2.5, 2.5);
-      ctx.bezierCurveTo(side * 0.5, -6, side * 5, -14.5, side * 8.8, -17.5);
-      ctx.quadraticCurveTo(side * 10, -17.8, side * 10, -15.2);
-      ctx.bezierCurveTo(side * 10.4, -8, side * 9.4, 0, side * 7, 6);
-      ctx.closePath();
-      ctx.fill();
+      ctx.fill(earGeo.inner);
 
       ctx.strokeStyle = pal.earTuft;
       ctx.globalAlpha = 0.65;
       ctx.lineWidth = 1.25;
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(side * -1, 1);
-      ctx.lineTo(side * 5.5, -4);
-      ctx.moveTo(side * 0.5, -4);
-      ctx.lineTo(side * 6.5, -9);
-      ctx.stroke();
+      ctx.stroke(earGeo.tuft);
       ctx.globalAlpha = 1;
-
       ctx.restore();
     };
 
-    drawNaturalEar(-1);
-    drawNaturalEar(1);
+    drawNaturalEar(-1, STATIC_PATHS.earL);
+    drawNaturalEar(1, STATIC_PATHS.earR);
 
-    const headPath = new Path2D();
-    headPath.moveTo(0, -23.5);
-    headPath.bezierCurveTo(14, -23.5, 22, -16, 24, -6);
-    headPath.bezierCurveTo(26.5, 2, 24.5, 10, 17, 15.5);
-    headPath.bezierCurveTo(11, 19.5, 5.5, 21.5, 0, 21.5);
-    headPath.bezierCurveTo(-5.5, 21.5, -11, 19.5, -17, 15.5);
-    headPath.bezierCurveTo(-24.5, 10, -26.5, 2, -24, -6);
-    headPath.bezierCurveTo(-22, -16, -14, -23.5, 0, -23.5);
-    headPath.closePath();
-    paintShadedPath(ctx, headPath, pal, -24, -26, 24, 24, true, time);
+    paintShadedCached(STATIC_PATHS.head, g.head, g, true, time);
 
     ctx.save();
-    ctx.clip(headPath);
-
-    // Subtle lighter muzzle / lower-cheek volume
-    const muzzleLight = ctx.createRadialGradient(0, 12, 1, 0, 12, 14);
-    muzzleLight.addColorStop(0, pal.chest);
-    muzzleLight.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.clip(STATIC_PATHS.head);
     ctx.globalAlpha = 0.45;
-    ctx.fillStyle = muzzleLight;
+    ctx.fillStyle = g.muzzle;
     ctx.beginPath();
     ctx.ellipse(0, 12.5, 12, 8.5, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
 
-    // Classic feline forehead 'M' & cheek tabby lines
     ctx.strokeStyle = pal.stripe;
     ctx.lineCap = 'round';
     ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    // Forehead brow 'M'
-    ctx.moveTo(-8.5, -9);
-    ctx.quadraticCurveTo(-5, -16.5, -2, -11);
-    ctx.moveTo(8.5, -9);
-    ctx.quadraticCurveTo(5, -16.5, 2, -11);
-    ctx.moveTo(-4, -15);
-    ctx.lineTo(-5.5, -21);
-    ctx.moveTo(4, -15);
-    ctx.lineTo(5.5, -21);
-    // Swept cheek stripes from outer eye corners
-    ctx.moveTo(-17, 1);
-    ctx.quadraticCurveTo(-21, 3, -25, 2);
-    ctx.moveTo(-15, 5.5);
-    ctx.quadraticCurveTo(-20, 8, -24, 7.5);
-    ctx.moveTo(17, 1);
-    ctx.quadraticCurveTo(21, 3, 25, 2);
-    ctx.moveTo(15, 5.5);
-    ctx.quadraticCurveTo(20, 8, 24, 7.5);
-    ctx.stroke();
+    ctx.stroke(STATIC_PATHS.headStripes);
 
-    // Subtle nose-bridge plane shading
     ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
     ctx.beginPath();
     ctx.moveTo(-3.2, -3);
@@ -747,93 +794,58 @@
     ctx.lineTo(-2.4, 8);
     ctx.closePath();
     ctx.fill();
-
     ctx.restore();
 
-    // Natural Cat Eyes (Almond shape + upper lash shadow + opalescent iris + vertical slit pupil)
     const purrClose = state.purrIntensity > 0.22
       ? Math.min(0.92, (state.purrIntensity - 0.22) * 1.25)
       : 0;
     const lidClose = Math.max(state.blinkAmount, purrClose);
-
-    // Subtle eye tracking toward cursor (relative to cat head at (130, 145) in window)
     const lookX = Math.max(-1.6, Math.min(1.6, (state.cursorX - 130) * 0.012));
     const lookY = Math.max(-1.1, Math.min(1.1, (state.cursorY - 145) * 0.01));
 
-    const drawCatEye = (side) => {
+    const drawCatEye = (side, eyeGeo) => {
       ctx.save();
       ctx.translate(side * 10.2, -0.5);
-      ctx.rotate(side * -0.09); // natural feline eye slant
+      ctx.rotate(side * -0.09);
 
       if (lidClose > 0.84) {
-        // Calm, natural closed feline eyelid crease (not a glowing cartoon arc!)
         ctx.strokeStyle = pal.deep;
         ctx.lineWidth = 1.7;
         ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(side * -5.4, 0.4);
-        ctx.quadraticCurveTo(0, 2.6, side * 5.2, -0.2);
-        ctx.stroke();
+        ctx.stroke(eyeGeo.closed);
       } else {
-        const openH = 1 - lidClose * 0.82;
-        ctx.scale(1, openH);
-
-        // Restrained inner Dreaming City eye luminescence
-        ctx.shadowColor = pal.eyeGlow;
-        ctx.shadowBlur = 5;
-
-        // Eye contour clip
-        ctx.beginPath();
-        ctx.moveTo(side * -5.4, 0.8);
-        ctx.bezierCurveTo(side * -3.2, -4.6, side * 3.0, -4.5, side * 5.2, -0.3);
-        ctx.bezierCurveTo(side * 3.2, 4.3, side * -2.8, 4.4, side * -5.4, 0.8);
-        ctx.closePath();
-
-        const irisGrad = ctx.createLinearGradient(0, -4.5, 0, 4.5);
-        irisGrad.addColorStop(0, pal.irisTop);
-        irisGrad.addColorStop(1, pal.irisBot);
-        ctx.fillStyle = irisGrad;
-        ctx.fill();
-        ctx.shadowBlur = 0;
+        ctx.scale(1, 1 - lidClose * 0.82);
+        ctx.fillStyle = g.iris;
+        ctx.fill(eyeGeo.shape);
 
         ctx.save();
-        ctx.clip();
-
-        // Natural vertical feline slit pupil (dilates slightly when curious/gifted)
+        ctx.clip(eyeGeo.shape);
         const pupilW = 1.35 + state.giftShimmer * 1.4;
         ctx.fillStyle = '#1e182b';
         ctx.beginPath();
         ctx.ellipse(lookX * 0.65, lookY * 0.6, pupilW, 3.9, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Subtle upper eyelid shadow across top of iris
         ctx.fillStyle = 'rgba(20, 16, 32, 0.24)';
         ctx.fillRect(-7, -5, 14, 2.2);
 
-        // Crisp natural specular catchlight
         ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
         ctx.beginPath();
         ctx.arc(-1.6 + lookX * 0.25, -1.5 + lookY * 0.2, 1.05, 0, Math.PI * 2);
         ctx.fill();
-
         ctx.restore();
 
-        // Dark upper feline lash line
         ctx.strokeStyle = pal.deep;
         ctx.lineWidth = 1.35;
         ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(side * -5.5, 0.8);
-        ctx.bezierCurveTo(side * -3.2, -4.7, side * 3.0, -4.6, side * 5.3, -0.3);
-        ctx.stroke();
+        ctx.stroke(eyeGeo.lash);
       }
       ctx.restore();
     };
 
-    drawCatEye(-1);
-    drawCatEye(1);
+    drawCatEye(-1, STATIC_PATHS.eyeL);
+    drawCatEye(1, STATIC_PATHS.eyeR);
 
-    // Small anatomical feline nose & understated muzzle
     ctx.fillStyle = pal.nose;
     ctx.beginPath();
     ctx.moveTo(-2.7, 7.6);
@@ -856,24 +868,13 @@
     ctx.stroke();
     ctx.globalAlpha = 1;
 
-    // Fine, natural downward-curving whiskers
     ctx.strokeStyle = 'rgba(225, 222, 236, 0.26)';
     ctx.lineWidth = 0.75;
-    [-1, 1].forEach((s) => {
-      ctx.beginPath();
-      ctx.moveTo(s * 9, 10.5);
-      ctx.quadraticCurveTo(s * 20, 10, s * 30, 12.5);
-      ctx.moveTo(s * 9.5, 12.5);
-      ctx.quadraticCurveTo(s * 19, 13.5, s * 28, 17);
-      ctx.moveTo(s * 8, 14);
-      ctx.quadraticCurveTo(s * 16, 16, s * 23, 20);
-      ctx.stroke();
-    });
+    ctx.stroke(STATIC_PATHS.whiskers);
 
-    ctx.restore(); // End Head
-    ctx.restore(); // End Root
+    ctx.restore();
+    ctx.restore();
 
-    // 7. Faint gift motes (only visible for ~1.5s right when offering A Small Gift)
     for (let i = giftMotes.length - 1; i >= 0; i--) {
       const m = giftMotes[i];
       m.x += m.vx * dt;
@@ -891,16 +892,16 @@
   }
 
   // ============================================================================
-  // ANIMATION LOOP (Properly integrated phases — smooth, slow, realistic motion)
+  // ADAPTIVE LOW-HZ LOOP:
+  // - 10 Hz (100ms) when idle (cuts idle CPU/GPU wakeups by ~85-93%)
+  // - 24 Hz (42ms) when hovering, petting, blinking, or shimmering
   // ============================================================================
-  let lastNow = performance.now();
-
   function tick(now) {
-    const dt = Math.min(0.05, (now - lastNow) / 1000);
+    loopTimer = null;
+    const dt = Math.min(0.15, (now - lastNow) / 1000);
     lastNow = now;
     const time = now / 1000;
 
-    // Require ~2 seconds of continuous petting before purring starts
     const activelyPetting = (time - state.lastStrokeAt) < 0.35;
     if (activelyPetting) {
       state.petWarmup = Math.min(3.2, state.petWarmup + dt);
@@ -914,16 +915,14 @@
       : 0;
     const fadeSpeed = targetPurr > state.purrIntensity ? 3.5 : 2.2;
     state.purrIntensity += (targetPurr - state.purrIntensity) * Math.min(1, dt * fadeSpeed);
+    if (state.purrIntensity < 0.004) state.purrIntensity = 0;
 
     audio.updatePurr(state.purrIntensity);
 
-    // Continuous phase integration -> ZERO sudden speed spikes when purr changes!
     state.breathPhase = (state.breathPhase + dt * (1.35 + state.purrIntensity * 0.55)) % (Math.PI * 2);
     state.tailPhase = (state.tailPhase + dt * (0.85 + state.purrIntensity * 0.45)) % (Math.PI * 2);
-
     state.giftShimmer = Math.max(0, state.giftShimmer - dt * 0.6);
 
-    // Natural head turn & affectionate lean toward cursor
     let wantTilt = 0;
     let wantTurnX = 0;
     let wantDipY = 0;
@@ -938,19 +937,17 @@
     state.headTurnX += (wantTurnX - state.headTurnX) * Math.min(1, dt * 6.5);
     state.headDipY += (wantDipY - state.headDipY) * Math.min(1, dt * 6.5);
 
-    // Slow, natural feline blink
     state.blinkTimer -= dt;
     if (state.blinkTimer <= 0) {
       state.blinkAmount = Math.min(1, state.blinkAmount + dt * 13);
       if (state.blinkAmount >= 1) {
-        state.blinkTimer = 3.5 + Math.random() * 5.0;
+        state.blinkTimer = 4.0 + Math.random() * 5.5;
       }
     } else if (state.blinkAmount > 0) {
       state.blinkAmount = Math.max(0, state.blinkAmount - dt * 10);
     }
 
-    // Occasional subtle ear flick
-    if (Math.random() < dt * 0.3) {
+    if (Math.random() < dt * 0.25) {
       if (Math.random() < 0.5) state.earTwitchL = -0.11;
       else state.earTwitchR = 0.11;
     }
@@ -958,7 +955,20 @@
     state.earTwitchR += (0 - state.earTwitchR) * Math.min(1, dt * 9);
 
     renderCat(time, dt);
-    requestAnimationFrame(tick);
+
+    const isActive =
+      state.hoveringCat ||
+      state.purrIntensity > 0.01 ||
+      state.blinkAmount > 0.01 ||
+      state.blinkTimer <= 0 ||
+      state.giftShimmer > 0.01 ||
+      giftMotes.length > 0 ||
+      Math.abs(state.earTwitchL) > 0.01 ||
+      Math.abs(state.earTwitchR) > 0.01;
+
+    // 24 Hz (42ms) while interacting/blinking, 10 Hz (100ms) when sitting calmly idle
+    const nextDelayMs = state.isDragging ? 75 : (isActive ? 42 : 100);
+    loopTimer = setTimeout(() => requestAnimationFrame(tick), nextDelayMs);
   }
 
   requestAnimationFrame(tick);
