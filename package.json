@@ -1,0 +1,19 @@
+{
+  "name": "dreaming-city-cat",
+  "version": "1.0.0",
+  "description": "Always-on-top Destiny 2 Dreaming City desktop pet cat",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "keywords": [
+    "destiny-2",
+    "dreaming-city",
+    "desktop-pet",
+    "electron"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^45.5.0"
+  }
+}

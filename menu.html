@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';" />
+  <title>Dreaming City Cat — Menu</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      font-family: 'Segoe UI', Tahoma, sans-serif;
+      color: #e8e6f0;
+    }
+    #menu-card {
+      width: 100%;
+      height: 100%;
+      background: rgba(18, 18, 26, 0.96);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 4px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      cursor: move;
+    }
+    .menu-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      padding-bottom: 6px;
+      margin-bottom: 7px;
+      cursor: move;
+    }
+    .head-left {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+    }
+    .drag-grip {
+      color: #78728c;
+      font-size: 11px;
+      line-height: 14px;
+      letter-spacing: -1px;
+    }
+    .menu-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #ece9f5;
+    }
+    .menu-sub {
+      font-size: 9.5px;
+      color: #9b95ad;
+      margin-top: 2px;
+    }
+    .close-btn {
+      background: none;
+      border: none;
+      color: #9b95ad;
+      font-size: 13px;
+      cursor: pointer;
+      padding: 0 4px;
+    }
+    .close-btn:hover { color: #fff; }
+    .pips-row {
+      display: grid;
+      grid-template-columns: repeat(9, 1fr);
+      gap: 3px;
+      margin-bottom: 8px;
+    }
+    .pip {
+      height: 5px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+    .pip.done {
+      background: #d4af6a;
+      border-color: #f0d7a1;
+    }
+    .section-lbl {
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #8f89a3;
+      margin: 7px 0 4px;
+    }
+    button {
+      cursor: pointer;
+    }
+    .action-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 2px;
+      color: #e4e1ee;
+      font-size: 10.5px;
+    }
+    .action-btn:hover {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+    .gift-btn {
+      border-color: rgba(138, 209, 172, 0.42);
+      background: rgba(52, 86, 74, 0.28);
+    }
+    .gift-btn:hover {
+      background: rgba(62, 104, 89, 0.42);
+      border-color: rgba(158, 229, 192, 0.7);
+    }
+    .badge {
+      font-size: 9.5px;
+      color: #a9ebc6;
+      font-weight: 600;
+    }
+    .coat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+    }
+    .coat-btn, .opt-btn {
+      padding: 5px 4px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-radius: 2px;
+      color: #d4d0e0;
+      font-size: 10px;
+      text-align: center;
+    }
+    .coat-btn:hover, .opt-btn:hover {
+      background: rgba(255, 255, 255, 0.09);
+    }
+    .coat-btn.active, .opt-btn.active {
+      background: rgba(168, 138, 218, 0.22);
+      border-color: rgba(198, 172, 242, 0.6);
+      color: #ffffff;
+    }
+    .row-btns {
+      display: flex;
+      gap: 4px;
+    }
+    .row-btns > * { flex: 1; }
+    .quit-btn {
+      margin-top: auto;
+      justify-content: center;
+      color: #c9adb4;
+    }
+    .quit-btn:hover {
+      background: rgba(175, 62, 76, 0.28);
+      border-color: rgba(220, 95, 110, 0.5);
+      color: #ffdce0;
+    }
+  </style>
+</head>
+<body>
+  <div id="menu-card">
+    <div class="menu-head">
+      <div class="head-left">
+        <span class="drag-grip" title="Drag to move window">⋮⋮</span>
+        <div>
+          <div class="menu-title">Dreaming City Cat</div>
+          <div class="menu-sub" id="triumph-label">Remember Your Manners: 0 / 9</div>
+        </div>
+      </div>
+      <button class="close-btn" id="menu-close" title="Close menu">✕</button>
+    </div>
+
+    <div class="pips-row" id="pips-row"></div>
+
+    <button class="action-btn gift-btn" id="gift-btn">
+      <span>Present "A Small Gift"</span>
+      <span class="badge" id="gift-badge">1 Ready</span>
+    </button>
+
+    <div class="section-lbl">Appearance</div>
+    <div class="coat-grid">
+      <button class="coat-btn active" data-coat="slate">Dreaming Slate</button>
+      <button class="coat-btn" data-coat="alabaster">Awoken Marble</button>
+      <button class="coat-btn" data-coat="starcat">Starcat</button>
+      <button class="coat-btn" data-coat="tabby">Tower Tabby</button>
+    </div>
+
+    <div class="section-lbl">Size &amp; Audio</div>
+    <div class="row-btns">
+      <button class="opt-btn" data-scale="0.85">Small</button>
+      <button class="opt-btn active" data-scale="1">Medium</button>
+      <button class="opt-btn" data-scale="1.18">Large</button>
+    </div>
+
+    <div class="row-btns" style="margin-top:5px;">
+      <button class="action-btn" id="sound-btn">
+        <span>Sound</span>
+        <span id="sound-lbl">On</span>
+      </button>
+      <button class="action-btn" id="reset-btn" style="justify-content:center;">Reset Pos</button>
+    </div>
+
+    <button class="action-btn quit-btn" id="quit-btn">Dismiss Cat</button>
+  </div>
+
+  <script>
+    (() => {
+      const pipsRow = document.getElementById('pips-row');
+      const triumphLabel = document.getElementById('triumph-label');
+      const giftBadge = document.getElementById('gift-badge');
+      const soundLbl = document.getElementById('sound-lbl');
+
+      function renderState(s) {
+        if (!s) return;
+        const count = Array.isArray(s.unlockedCats) ? s.unlockedCats.length : 0;
+        triumphLabel.textContent = `Remember Your Manners: ${count} / 9`;
+        pipsRow.innerHTML = '';
+        for (let i = 0; i < 9; i++) {
+          const d = document.createElement('div');
+          d.className = 'pip' + (i < count ? ' done' : '');
+          pipsRow.appendChild(d);
+        }
+        giftBadge.textContent = s.smallGifts > 0
+          ? `${s.smallGifts} Ready`
+          : `${Math.floor(s.mintResonance || 0)}%`;
+
+        document.querySelectorAll('.coat-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.coat === s.coat);
+        });
+        document.querySelectorAll('.opt-btn').forEach((b) => {
+          b.classList.toggle('active', Math.abs(parseFloat(b.dataset.scale) - s.scale) < 0.02);
+        });
+        soundLbl.textContent = s.soundEnabled ? 'On' : 'Off';
+      }
+
+      if (window.desktopPet) {
+        window.desktopPet.onMenuState(renderState);
+      }
+
+      // Smooth window dragging from anywhere on the card except buttons
+      let dragging = false;
+      let lastSX = 0;
+      let lastSY = 0;
+
+      window.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || e.target.closest('button')) return;
+        dragging = true;
+        lastSX = e.screenX;
+        lastSY = e.screenY;
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging) return;
+        const dx = e.screenX - lastSX;
+        const dy = e.screenY - lastSY;
+        lastSX = e.screenX;
+        lastSY = e.screenY;
+        if ((dx !== 0 || dy !== 0) && window.desktopPet) {
+          window.desktopPet.movePopupBy('menu', dx, dy);
+        }
+      });
+
+      window.addEventListener('mouseup', () => { dragging = false; });
+      window.addEventListener('blur', () => { dragging = false; });
+
+      document.getElementById('menu-close').addEventListener('click', () => {
+        window.desktopPet.closePopup('menu');
+      });
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') window.desktopPet.closePopup('menu');
+      });
+
+      document.getElementById('gift-btn').addEventListener('click', () => {
+        window.desktopPet.sendMenuCommand('present-gift');
+      });
+      document.querySelectorAll('.coat-btn').forEach((b) => {
+        b.addEventListener('click', () => window.desktopPet.sendMenuCommand('set-coat', b.dataset.coat));
+      });
+      document.querySelectorAll('.opt-btn').forEach((b) => {
+        b.addEventListener('click', () => window.desktopPet.sendMenuCommand('set-scale', parseFloat(b.dataset.scale)));
+      });
+      document.getElementById('sound-btn').addEventListener('click', () => {
+        window.desktopPet.sendMenuCommand('toggle-sound');
+      });
+      document.getElementById('reset-btn').addEventListener('click', () => {
+        window.desktopPet.sendMenuCommand('reset-pos');
+      });
+      document.getElementById('quit-btn').addEventListener('click', () => {
+        window.desktopPet.quitApp();
+      });
+    })();
+  </script>
+</body>
+</html>
