@@ -12,17 +12,22 @@
   ];
 
   const STORAGE_KEY = 'dreaming_city_cat_save_v2';
+  const EXP_COOLDOWN_MS = 12000;
+  const EXP_STROKE_GAIN = 5;
+  const EXP_CLICK_GAIN = 4;
 
   const saved = (() => {
     try {
       const v2 = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
       if (v2) return v2;
       const v1 = JSON.parse(localStorage.getItem('dreaming_city_cat_save_v1') || '{}');
+      const unlocked = Array.isArray(v1.unlockedCats) ? v1.unlockedCats : [];
       return {
         coat: 'slate',
         scale: 1.0,
         soundEnabled: v1.soundEnabled !== false,
-        unlockedCats: Array.isArray(v1.unlockedCats) ? v1.unlockedCats : [],
+        unlockedCats: unlocked,
+        totalGifts: unlocked.length,
         smallGifts: typeof v1.smallGifts === 'number' ? v1.smallGifts : 1,
         mintResonance: typeof v1.mintResonance === 'number' ? v1.mintResonance : 0
       };
@@ -31,13 +36,17 @@
     }
   })();
 
+  const initialUnlocked = Array.isArray(saved.unlockedCats) ? saved.unlockedCats : [];
   const state = {
     coat: ['slate', 'alabaster', 'starcat', 'tabby', 'marathon'].includes(saved.coat) ? saved.coat : 'slate',
     scale: typeof saved.scale === 'number' ? saved.scale : 1.0,
     soundEnabled: saved.soundEnabled !== false,
-    unlockedCats: Array.isArray(saved.unlockedCats) ? saved.unlockedCats : [],
+    unlockedCats: initialUnlocked,
+    totalGifts: typeof saved.totalGifts === 'number' ? Math.max(saved.totalGifts, initialUnlocked.length) : initialUnlocked.length,
     smallGifts: typeof saved.smallGifts === 'number' ? saved.smallGifts : 1,
     mintResonance: typeof saved.mintResonance === 'number' ? saved.mintResonance : 0,
+    lastExpGainAt: 0,
+    expCooldownUntil: 0,
 
     hoveringCat: false,
     pointerDown: false,
@@ -73,14 +82,18 @@
       scale: state.scale,
       soundEnabled: state.soundEnabled,
       unlockedCats: state.unlockedCats,
+      totalGifts: state.totalGifts,
       smallGifts: state.smallGifts,
-      mintResonance: state.mintResonance
+      mintResonance: state.mintResonance,
+      expCooldownUntil: state.expCooldownUntil
     };
   }
 
   function saveState() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(getSnapshot()));
+      const snap = getSnapshot();
+      delete snap.expCooldownUntil;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(snap));
     } catch {}
   }
 
@@ -162,9 +175,16 @@
       state.lastStrokeAt = performance.now() / 1000;
     }
 
+    // Damped EXP gain with cooldown so progression feels steady and earned
+    const nowWall = Date.now();
+    if (!isClick && moveDist < 3.5) return;
+    if (nowWall - state.lastExpGainAt < EXP_COOLDOWN_MS) return;
+
+    state.lastExpGainAt = nowWall;
+    state.expCooldownUntil = nowWall + EXP_COOLDOWN_MS;
+
     const prevGifts = state.smallGifts;
-    const prevStep = Math.floor(state.mintResonance / 5);
-    state.mintResonance += isClick ? 5 : Math.min(2.0, moveDist * 0.07);
+    state.mintResonance += isClick ? EXP_CLICK_GAIN : EXP_STROKE_GAIN;
     if (state.mintResonance >= 100) {
       state.mintResonance -= 100;
       state.smallGifts += 1;
@@ -173,8 +193,8 @@
       }
       saveState();
       syncMenu();
-    } else if (Math.floor(state.mintResonance / 5) !== prevStep) {
-      // Sync menu badge only every 5% step to minimize IPC chatter
+    } else {
+      saveState();
       if (window.desktopPet) window.desktopPet.syncMenuState(getSnapshot());
     }
   }
@@ -260,6 +280,10 @@
     }
   });
 
+  function isEndlessMilestone(n) {
+    return n === 9 || n === 25 || n === 50 || n === 100 || n === 250 || n === 500 || (n >= 1000 && n % 500 === 0);
+  }
+
   function presentSmallGift() {
     audio.ensureContext();
     if (state.smallGifts <= 0) {
@@ -269,6 +293,7 @@
     }
 
     state.smallGifts -= 1;
+    state.totalGifts += 1;
     state.giftShimmer = 1.0;
     audio.playGiftChime();
 
@@ -283,19 +308,26 @@
       });
     }
 
+    const total = state.totalGifts;
+    const totalFmt = total.toLocaleString();
     const idx = state.unlockedCats.length;
     if (idx < DREAMING_CITY_CATS.length) {
       const item = DREAMING_CITY_CATS[idx];
       state.unlockedCats.push(idx);
-      if (state.unlockedCats.length === 9) {
+      if (total === 9) {
         setTimeout(() => audio.playTriumphFanfare(), 350);
-        showToast('Remember Your Manners (9/9)', 'Triumph Complete • Ennead Unlocked', '♛');
+        showToast('Remember Your Manners (9/9)', 'Triumph Complete • Endless Mode Active', '♛');
       } else {
-        showToast(item.loot, `${item.zone} (${state.unlockedCats.length} / 9)`, '❖');
+        showToast(item.loot, `${item.zone} • Gift #${totalFmt}`, '❖');
       }
     } else {
-      const pick = DREAMING_CITY_CATS[Math.floor(Math.random() * 8)];
-      showToast(pick.loot, pick.type, '❖');
+      const pick = DREAMING_CITY_CATS[(total - 1) % DREAMING_CITY_CATS.length];
+      if (isEndlessMilestone(total)) {
+        setTimeout(() => audio.playTriumphFanfare(), 350);
+        showToast(`Milestone: ${totalFmt} Gifts`, `${pick.loot} • Rank ${Math.floor((total - 1) / 9) + 1}`, '♛');
+      } else {
+        showToast(pick.loot, `${pick.zone} • Gift #${totalFmt}`, '❖');
+      }
     }
 
     saveState();

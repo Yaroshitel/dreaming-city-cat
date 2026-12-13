@@ -73,6 +73,45 @@
       padding: 0 4px;
     }
     .close-btn:hover { color: #fff; }
+    .stats-strip {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 5px;
+      padding: 4px 7px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 2px;
+    }
+    .big-count-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+    }
+    .big-count {
+      font-size: 17px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.02em;
+      color: #8ee5ff;
+      line-height: 1;
+    }
+    .big-count-lbl {
+      font-size: 8.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #8fa0b8;
+    }
+    .exp-meta {
+      text-align: right;
+      font-size: 9px;
+      color: #96eaff;
+      font-variant-numeric: tabular-nums;
+    }
+    .cd-tag {
+      color: #8fa0b8;
+      margin-left: 4px;
+    }
     .pips-row {
       display: grid;
       grid-template-columns: repeat(9, 1fr);
@@ -87,6 +126,10 @@
     .pip.done {
       background: #58ccf8;
       border-color: #b4eeff;
+    }
+    .pip.prestige {
+      background: #e6b84c;
+      border-color: #ffe39b;
     }
     .section-lbl {
       font-size: 9.5px;
@@ -180,6 +223,16 @@
       <button class="close-btn" id="menu-close" title="Close menu">✕</button>
     </div>
 
+    <div class="stats-strip">
+      <div class="big-count-wrap">
+        <span class="big-count" id="total-count">0</span>
+        <span class="big-count-lbl">Scans</span>
+      </div>
+      <div class="exp-meta">
+        <span id="exp-lbl">EXP 0%</span><span class="cd-tag" id="cd-lbl"></span>
+      </div>
+    </div>
+
     <div class="pips-row" id="pips-row"></div>
 
     <button class="action-btn scan-btn" id="scan-btn">
@@ -217,21 +270,56 @@
     (() => {
       const pipsRow = document.getElementById('pips-row');
       const triumphLabel = document.getElementById('triumph-label');
+      const totalCountEl = document.getElementById('total-count');
+      const expLbl = document.getElementById('exp-lbl');
+      const cdLbl = document.getElementById('cd-lbl');
       const scanBadge = document.getElementById('scan-badge');
       const soundLbl = document.getElementById('sound-lbl');
 
+      let cooldownUntil = 0;
+      let cdTimer = null;
+
+      function updateCooldownText() {
+        const rem = Math.ceil((cooldownUntil - Date.now()) / 1000);
+        if (rem > 0) {
+          cdLbl.textContent = `• ${rem}s`;
+          if (!cdTimer) {
+            cdTimer = setInterval(updateCooldownText, 500);
+          }
+        } else {
+          cdLbl.textContent = '';
+          if (cdTimer) {
+            clearInterval(cdTimer);
+            cdTimer = null;
+          }
+        }
+      }
+
       function renderState(s) {
         if (!s) return;
-        const count = Array.isArray(s.unlockedScans) ? s.unlockedScans.length : 0;
-        triumphLabel.textContent = `Ghost Stories: ${count} / 9`;
+        const unlocked = Array.isArray(s.unlockedScans) ? s.unlockedScans.length : 0;
+        const total = typeof s.totalScans === 'number' ? Math.max(s.totalScans, unlocked) : unlocked;
+        const rank = Math.floor(total / 9) + 1;
+        const isEndless = total >= 9;
+        const cycleFilled = total === 0 ? 0 : ((total % 9) === 0 ? 9 : (total % 9));
+
+        triumphLabel.textContent = isEndless
+          ? `Endless • Rank ${rank.toLocaleString()}`
+          : `Ghost Stories • ${total} / 9`;
+        totalCountEl.textContent = total.toLocaleString();
+        expLbl.textContent = `EXP ${Math.floor(s.lightCharge || 0)}%`;
+        cooldownUntil = typeof s.expCooldownUntil === 'number' ? s.expCooldownUntil : 0;
+        updateCooldownText();
+
         pipsRow.innerHTML = '';
         for (let i = 0; i < 9; i++) {
           const d = document.createElement('div');
-          d.className = 'pip' + (i < count ? ' done' : '');
+          const cls = i < cycleFilled ? (isEndless ? ' prestige' : ' done') : '';
+          d.className = 'pip' + cls;
           pipsRow.appendChild(d);
         }
         scanBadge.textContent = s.scanCharges > 0
-          ? `${s.scanCharges} Ready`
+          ? `${s.scanCharges.toLocaleString()} Ready`
           : `${Math.floor(s.lightCharge || 0)}%`;
 
         document.querySelectorAll('.shell-btn').forEach((b) => {

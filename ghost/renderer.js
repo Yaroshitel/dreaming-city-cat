@@ -12,6 +12,9 @@
   ];
 
   const STORAGE_KEY = 'last_city_ghost_save_v1';
+  const EXP_COOLDOWN_MS = 12000;
+  const EXP_STROKE_GAIN = 5;
+  const EXP_CLICK_GAIN = 4;
 
   const saved = (() => {
     try {
@@ -21,13 +24,17 @@
     }
   })();
 
+  const initialScans = Array.isArray(saved.unlockedScans) ? saved.unlockedScans : [];
   const state = {
     shell: ['lastcity', 'damaged', 'icongold', 'generalist'].includes(saved.shell) ? saved.shell : 'lastcity',
     scale: typeof saved.scale === 'number' ? saved.scale : 1.0,
     soundEnabled: saved.soundEnabled !== false,
-    unlockedScans: Array.isArray(saved.unlockedScans) ? saved.unlockedScans : [],
+    unlockedScans: initialScans,
+    totalScans: typeof saved.totalScans === 'number' ? Math.max(saved.totalScans, initialScans.length) : initialScans.length,
     scanCharges: typeof saved.scanCharges === 'number' ? saved.scanCharges : 1,
     lightCharge: typeof saved.lightCharge === 'number' ? saved.lightCharge : 0,
+    lastExpGainAt: 0,
+    expCooldownUntil: 0,
 
     hoveringGhost: false,
     pointerDown: false,
@@ -65,14 +72,18 @@
       scale: state.scale,
       soundEnabled: state.soundEnabled,
       unlockedScans: state.unlockedScans,
+      totalScans: state.totalScans,
       scanCharges: state.scanCharges,
-      lightCharge: state.lightCharge
+      lightCharge: state.lightCharge,
+      expCooldownUntil: state.expCooldownUntil
     };
   }
 
   function saveState() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(getSnapshot()));
+      const snap = getSnapshot();
+      delete snap.expCooldownUntil;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(snap));
     } catch {}
   }
 
@@ -166,9 +177,16 @@
       state.lastStrokeAt = performance.now() / 1000;
     }
 
+    // Damped Light EXP gain with cooldown so progression feels steady and earned
+    const nowWall = Date.now();
+    if (!isClick && moveDist < 3.5) return;
+    if (nowWall - state.lastExpGainAt < EXP_COOLDOWN_MS) return;
+
+    state.lastExpGainAt = nowWall;
+    state.expCooldownUntil = nowWall + EXP_COOLDOWN_MS;
+
     const prevCharges = state.scanCharges;
-    const prevStep = Math.floor(state.lightCharge / 5);
-    state.lightCharge += isClick ? 6 : Math.min(2.0, moveDist * 0.075);
+    state.lightCharge += isClick ? EXP_CLICK_GAIN : EXP_STROKE_GAIN;
     if (state.lightCharge >= 100) {
       state.lightCharge -= 100;
       state.scanCharges += 1;
@@ -177,7 +195,8 @@
       }
       saveState();
       syncMenu();
-    } else if (Math.floor(state.lightCharge / 5) !== prevStep) {
+    } else {
+      saveState();
       if (window.desktopPet) window.desktopPet.syncMenuState(getSnapshot());
     }
   }
@@ -263,6 +282,10 @@
     }
   });
 
+  function isEndlessMilestone(n) {
+    return n === 9 || n === 25 || n === 50 || n === 100 || n === 250 || n === 500 || (n >= 1000 && n % 500 === 0);
+  }
+
   function deployGhostScan() {
     audio.ensureContext();
     if (state.scanCharges <= 0) {
@@ -272,24 +295,32 @@
     }
 
     state.scanCharges -= 1;
+    state.totalScans += 1;
     state.scanPulse = 1.0;
     state.shellSpinVel = 6.8;
     audio.playScanChime();
     spawnMotes(12, 'gold');
 
+    const total = state.totalScans;
+    const totalFmt = total.toLocaleString();
     const idx = state.unlockedScans.length;
     if (idx < GHOST_SCANS.length) {
       const item = GHOST_SCANS[idx];
       state.unlockedScans.push(idx);
-      if (state.unlockedScans.length === 9) {
+      if (total === 9) {
         setTimeout(() => audio.playTriumphFanfare(), 420);
-        showToast('Ghost Stories (9/9)', 'Triumph Complete • Guardian Companion', '♛');
+        showToast('Ghost Stories (9/9)', 'Triumph Complete • Endless Mode Active', '♛');
       } else {
-        showToast(item.loot, `${item.zone} (${state.unlockedScans.length} / 9)`, '◈');
+        showToast(item.loot, `${item.zone} • Scan #${totalFmt}`, '◈');
       }
     } else {
-      const pick = GHOST_SCANS[Math.floor(Math.random() * 8)];
-      showToast(pick.loot, pick.type, '◈');
+      const pick = GHOST_SCANS[(total - 1) % GHOST_SCANS.length];
+      if (isEndlessMilestone(total)) {
+        setTimeout(() => audio.playTriumphFanfare(), 420);
+        showToast(`Milestone: ${totalFmt} Scans`, `${pick.loot} • Rank ${Math.floor((total - 1) / 9) + 1}`, '♛');
+      } else {
+        showToast(pick.loot, `${pick.zone} • Scan #${totalFmt}`, '◈');
+      }
     }
 
     saveState();

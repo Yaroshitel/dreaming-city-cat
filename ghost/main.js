@@ -12,7 +12,7 @@ app.commandLine.appendSwitch('renderer-process-limit', '3');
 const GHOST_W = 260;
 const GHOST_H = 310;
 const MENU_W = 224;
-const MENU_H = 312;
+const MENU_H = 342;
 const TOAST_W = 264;
 const TOAST_H = 50;
 
@@ -336,6 +336,7 @@ function ensureToastWindow() {
     resizable: false,
     maximizable: false,
     fullscreenable: false,
+    focusable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
     webPreferences: {
@@ -405,8 +406,9 @@ function createMainWindow() {
     resizable: false,
     maximizable: false,
     fullscreenable: false,
+    focusable: false,
     hasShadow: false,
-    skipTaskbar: false,
+    skipTaskbar: true,
     alwaysOnTop: true,
     icon,
     title: 'Last City Ghost',
@@ -418,6 +420,7 @@ function createMainWindow() {
     }
   });
 
+  mainWindow.flashFrame(false);
   mainWindow.setAlwaysOnTop(true, 'screen-saver');
   mainWindow.setIgnoreMouseEvents(true, { forward: true });
   currentlyIgnoring = true;
