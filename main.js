@@ -8,7 +8,7 @@ app.commandLine.appendSwitch('renderer-process-limit', '3');
 const CAT_W = 260;
 const CAT_H = 310;
 const MENU_W = 218;
-const MENU_H = 308;
+const MENU_H = 338;
 const TOAST_W = 264;
 const TOAST_H = 50;
 

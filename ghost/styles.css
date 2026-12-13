@@ -1,0 +1,39 @@
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 260px;
+  height: 310px;
+  overflow: hidden;
+  background: transparent;
+}
+
+#stage {
+  position: relative;
+  width: 260px;
+  height: 310px;
+}
+
+#ghost-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 260px;
+  height: 310px;
+  pointer-events: none;
+}
+
+#ghost-hitbox {
+  position: absolute;
+  left: 65px;
+  top: 85px;
+  width: 130px;
+  height: 145px;
+  border-radius: 50%;
+  cursor: default;
+}

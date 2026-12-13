@@ -149,6 +149,21 @@
       border-color: rgba(198, 172, 242, 0.6);
       color: #ffffff;
     }
+    .marathon-btn {
+      grid-column: 1 / -1;
+      border-color: rgba(245, 66, 167, 0.36);
+      background: rgba(245, 66, 167, 0.10);
+      color: #ffd0eb;
+    }
+    .marathon-btn:hover {
+      background: rgba(245, 66, 167, 0.20);
+      border-color: rgba(69, 245, 232, 0.55);
+    }
+    .marathon-btn.active {
+      background: rgba(245, 66, 167, 0.28);
+      border-color: rgba(69, 245, 232, 0.85);
+      color: #ffffff;
+    }
     .row-btns {
       display: flex;
       gap: 4px;
@@ -192,6 +207,7 @@
       <button class="coat-btn" data-coat="alabaster">Awoken Marble</button>
       <button class="coat-btn" data-coat="starcat">Starcat</button>
       <button class="coat-btn" data-coat="tabby">Tower Tabby</button>
+      <button class="coat-btn marathon-btn" data-coat="marathon">Marathon Pink (KAAL1)</button>
     </div>
 
     <div class="section-lbl">Size &amp; Audio</div>

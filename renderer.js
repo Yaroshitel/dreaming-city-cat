@@ -32,7 +32,7 @@
   })();
 
   const state = {
-    coat: ['slate', 'alabaster', 'starcat', 'tabby'].includes(saved.coat) ? saved.coat : 'slate',
+    coat: ['slate', 'alabaster', 'starcat', 'tabby', 'marathon'].includes(saved.coat) ? saved.coat : 'slate',
     scale: typeof saved.scale === 'number' ? saved.scale : 1.0,
     soundEnabled: saved.soundEnabled !== false,
     unlockedCats: Array.isArray(saved.unlockedCats) ? saved.unlockedCats : [],
@@ -334,6 +334,13 @@
       earInner: '#9e6862', earTuft: '#edd4ba', nose: '#8c524d',
       collar: '#697d75', collarHi: '#95ada3', irisTop: '#8ab86e', irisBot: '#cde6a8',
       eyeGlow: 'rgba(185, 225, 145, 0.18)'
+    },
+    marathon: {
+      lit: '#ff8ad4', mid: '#f542a7', dark: '#bd1e7a', deep: '#560a37',
+      chest: '#ffb8e4', stripe: 'rgba(255, 232, 248, 0.28)', iridescence: 'rgba(52, 245, 232, 0.24)',
+      earInner: '#8c1758', earTuft: '#ffc4e8', nose: '#3a0e29',
+      collar: '#1f2330', collarHi: '#45f5e8', irisTop: '#22e6d6', irisBot: '#b5fffb',
+      eyeGlow: 'rgba(64, 248, 236, 0.48)'
     }
   };
 
@@ -401,6 +408,24 @@
     headStripes.moveTo(15, 5.5);
     headStripes.quadraticCurveTo(20, 8, 24, 7.5);
 
+    const marathonHeadSeams = new Path2D();
+    marathonHeadSeams.moveTo(-14, -14);
+    marathonHeadSeams.lineTo(-10, -8);
+    marathonHeadSeams.moveTo(14, -14);
+    marathonHeadSeams.lineTo(10, -8);
+    marathonHeadSeams.moveTo(-19, 4);
+    marathonHeadSeams.lineTo(-13, 6);
+    marathonHeadSeams.moveTo(19, 4);
+    marathonHeadSeams.lineTo(13, 6);
+    marathonHeadSeams.moveTo(0, -21);
+    marathonHeadSeams.lineTo(0, -13);
+
+    const marathonTorsoSeams = new Path2D();
+    marathonTorsoSeams.moveTo(8, -58);
+    marathonTorsoSeams.quadraticCurveTo(22, -46, 26, -24);
+    marathonTorsoSeams.moveTo(17, -40);
+    marathonTorsoSeams.lineTo(34, -36);
+
     const whiskers = new Path2D();
     [-1, 1].forEach((s) => {
       whiskers.moveTo(s * 9, 10.5);
@@ -435,6 +460,8 @@
       earR: makeEar(1),
       head,
       headStripes,
+      marathonHeadSeams,
+      marathonTorsoSeams,
       whiskers,
       eyeL: makeEye(-1),
       eyeR: makeEye(1)
@@ -610,17 +637,28 @@
 
     ctx.save();
     ctx.clip(torsoPath);
-    ctx.strokeStyle = pal.stripe;
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.moveTo(13, -53);
-    ctx.quadraticCurveTo(25, -49, 32, -41);
-    ctx.moveTo(15, -41);
-    ctx.quadraticCurveTo(28, -37, 36, -28);
-    ctx.moveTo(19, -27);
-    ctx.quadraticCurveTo(31, -23, 38, -14);
-    ctx.stroke();
+    if (state.coat === 'marathon') {
+      ctx.strokeStyle = 'rgba(255, 224, 245, 0.34)';
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.1;
+      ctx.stroke(STATIC_PATHS.marathonTorsoSeams);
+      ctx.fillStyle = 'rgba(69, 245, 232, 0.65)';
+      ctx.beginPath();
+      ctx.arc(17, -40, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = pal.stripe;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(13, -53);
+      ctx.quadraticCurveTo(25, -49, 32, -41);
+      ctx.moveTo(15, -41);
+      ctx.quadraticCurveTo(28, -37, 36, -28);
+      ctx.moveTo(19, -27);
+      ctx.quadraticCurveTo(31, -23, 38, -14);
+      ctx.stroke();
+    }
 
     ctx.strokeStyle = g.haunchShadow;
     ctx.lineWidth = 2.8;
@@ -652,14 +690,23 @@
 
       ctx.save();
       ctx.clip(STATIC_PATHS.leg);
-      ctx.strokeStyle = pal.stripe;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(-5.5, -20);
-      ctx.lineTo(4.5, -18.5);
-      ctx.moveTo(-5, -11.5);
-      ctx.lineTo(4.5, -10);
-      ctx.stroke();
+      if (state.coat === 'marathon') {
+        ctx.strokeStyle = 'rgba(255, 228, 248, 0.34)';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.moveTo(-6, -15);
+        ctx.lineTo(5, -15);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = pal.stripe;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-5.5, -20);
+        ctx.lineTo(4.5, -18.5);
+        ctx.moveTo(-5, -11.5);
+        ctx.lineTo(4.5, -10);
+        ctx.stroke();
+      }
 
       ctx.strokeStyle = 'rgba(18, 18, 28, 0.30)';
       ctx.lineWidth = 1.0;
@@ -708,14 +755,23 @@
 
     ctx.save();
     ctx.clip(tailPath);
-    ctx.strokeStyle = pal.stripe;
-    ctx.lineWidth = 3.0;
-    ctx.beginPath();
-    ctx.moveTo(17 + tailCurlX * 0.6, 0);
-    ctx.lineTo(16 + tailCurlX * 0.6, 11);
-    ctx.moveTo(26 + tailCurlX * 0.3, 0);
-    ctx.lineTo(25 + tailCurlX * 0.3, 11);
-    ctx.stroke();
+    if (state.coat === 'marathon') {
+      ctx.strokeStyle = 'rgba(69, 245, 232, 0.55)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(15 + tailCurlX * 0.7, 0);
+      ctx.lineTo(14 + tailCurlX * 0.7, 11);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = pal.stripe;
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(17 + tailCurlX * 0.6, 0);
+      ctx.lineTo(16 + tailCurlX * 0.6, 11);
+      ctx.moveTo(26 + tailCurlX * 0.3, 0);
+      ctx.lineTo(25 + tailCurlX * 0.3, 11);
+      ctx.stroke();
+    }
     ctx.restore();
     ctx.restore();
 
@@ -730,7 +786,15 @@
     ctx.quadraticCurveTo(-1, 5.5, 13.5, -1.5);
     ctx.stroke();
 
-    ctx.fillStyle = state.smallGifts > 0 ? '#a8dec0' : pal.collarHi;
+    if (state.coat === 'marathon') {
+      ctx.fillStyle = 'rgba(69, 245, 232, 0.32)';
+      ctx.beginPath();
+      ctx.arc(-1, 5.2, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = state.coat === 'marathon'
+      ? (state.smallGifts > 0 ? '#78fff4' : '#45f5e8')
+      : (state.smallGifts > 0 ? '#a8dec0' : pal.collarHi);
     ctx.beginPath();
     ctx.ellipse(-1, 5.2, 2.8, 2.8, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -781,10 +845,17 @@
     ctx.fill();
     ctx.globalAlpha = 1;
 
-    ctx.strokeStyle = pal.stripe;
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 1.8;
-    ctx.stroke(STATIC_PATHS.headStripes);
+    if (state.coat === 'marathon') {
+      ctx.strokeStyle = 'rgba(255, 224, 246, 0.34)';
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.05;
+      ctx.stroke(STATIC_PATHS.marathonHeadSeams);
+    } else {
+      ctx.strokeStyle = pal.stripe;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.8;
+      ctx.stroke(STATIC_PATHS.headStripes);
+    }
 
     ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
     ctx.beginPath();
@@ -815,6 +886,12 @@
         ctx.stroke(eyeGeo.closed);
       } else {
         ctx.scale(1, 1 - lidClose * 0.82);
+        if (state.coat === 'marathon') {
+          ctx.fillStyle = pal.eyeGlow;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 7.6, 5.8, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.fillStyle = g.iris;
         ctx.fill(eyeGeo.shape);
 
