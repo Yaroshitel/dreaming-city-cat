@@ -26,4 +26,4 @@ if not exist ".\node_modules\electron\dist\electron.exe" (
   )
 )
 
-start "" ".\node_modules\electron\dist\electron.exe" .
+start "" ".\node_modules\electron\dist\electron.exe" cat/main.js

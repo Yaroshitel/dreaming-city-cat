@@ -2,6 +2,9 @@ const { app, BrowserWindow, ipcMain, Tray, Menu, screen, nativeImage, globalShor
 const path = require('path');
 const fs = require('fs');
 
+app.setName('dreaming-city-cat');
+app.setPath('userData', path.join(app.getPath('appData'), 'dreaming-city-cat'));
+
 app.commandLine.appendSwitch('enable-transparent-visuals');
 app.commandLine.appendSwitch('renderer-process-limit', '3');
 

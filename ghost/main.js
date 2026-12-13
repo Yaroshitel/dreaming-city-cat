@@ -176,28 +176,27 @@ function createPngGhostIcon(size = 32) {
       const ay = Math.abs(dy);
       const dist = Math.hypot(dx, dy);
 
-      // 8-pointed Last City Shell silhouette (cardinal diamond + diagonal wedges)
-      const inCardinal = (ax + ay * 0.42 <= 13.5 && ay <= 5.5) || (ay + ax * 0.42 <= 13.5 && ax <= 5.5);
-      const inDiag = (ax + ay <= 12.2 && ax >= 3.2 && ay >= 3.2);
+      // Authentic 4-pointed Last City Shell silhouette (crimson armor + white tips + cyan diamond optic)
+      const inStar = (ax + ay * 1.45 <= 14.5) || (ay + ax * 1.45 <= 14.5);
       const inCore = dist <= 6.2;
 
       if (inCore) {
-        if (dist <= 2.4) {
-          put(x, y, 225, 252, 255, 255); // Bright Light center
-        } else if (dist <= 4.1) {
-          put(x, y, 66, 204, 255, 255);  // Cyan optic iris
+        if (ax + ay <= 3.0) {
+          put(x, y, 225, 252, 255, 255); // Cyan diamond Light core
+        } else if (ax + ay <= 4.6) {
+          put(x, y, 66, 208, 255, 255);  // Cyan diamond optic iris
+        } else if (dist >= 5.2) {
+          put(x, y, 185, 195, 210, 255); // Chrome bezel ring
         } else {
-          put(x, y, 32, 36, 44, 255);    // Charcoal core bezel
+          put(x, y, 24, 28, 38, 255);    // Dark glass dome
         }
-      } else if (inCardinal || inDiag) {
-        const isRedStripe =
-          (inCardinal && ((ax >= 7.2 && ax <= 10.6 && ay <= 3.6) || (ay >= 7.2 && ay <= 10.6 && ax <= 3.6)));
-        if (isRedStripe) {
-          put(x, y, 206, 52, 43, 255);   // Last City crimson red
+      } else if (inStar) {
+        const isTipWhite = (ay >= 10.2 && ax <= 4.2);
+        if (isTipWhite) {
+          put(x, y, 236, 234, 228, 255); // Ivory white Last City tip
         } else {
-          const shade = Math.max(0, Math.min(1, (16 - (dx * 0.4 + dy * 0.6)) / 26));
-          const v = Math.round(196 + shade * 52);
-          put(x, y, v, v - 1, v - 4, 255); // Crisp Traveler white
+          const shade = Math.max(0.55, Math.min(1.05, 0.9 - (dx * 0.018 + dy * 0.022)));
+          put(x, y, Math.round(188 * shade), Math.round(44 * shade), Math.round(36 * shade), 255);
         }
       }
     }
